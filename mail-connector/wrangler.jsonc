@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mail-connector",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // Server defaults are T-Online. For another provider change these four values.
+  // Account and password are secrets (MAIL_USER, MAIL_PASSWORD), see README.
+  "vars": {
+    "IMAP_HOST": "secureimap.t-online.de",
+    "IMAP_PORT": "993",
+    "SMTP_HOST": "securesmtp.t-online.de",
+    "SMTP_PORT": "465"
+  }
+}
