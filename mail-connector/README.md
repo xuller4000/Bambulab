@@ -13,14 +13,34 @@ Aufgebaut wie der Vinted- und der Kleinanzeigen-Connector: eigener Worker `mail-
 | `search_messages` | Suche nach Absender, Empfänger, Betreff, Volltext, Datum |
 | `get_message` | Eine Mail lesen: Kopf, Text (HTML wird zu Text), Liste der Anhänge |
 | `get_attachment` | Anhang holen: Bilder als Bild, CSV/ICS/Text als Text, PDF und Rest als Datei |
-| `send_message` | Mail senden, auch als Antwort (`reply_to_uid`, `reply_all`); Kopie landet in Gesendet |
+| `send_message` | Mail senden, formatiert oder als reiner Text, auch als Antwort (`reply_to_uid`, `reply_all`); Kopie landet in Gesendet |
 | `save_draft` | Mail nur als Entwurf ablegen |
 | `mark_messages` | Gelesen, ungelesen, Markierung setzen oder entfernen |
 | `move_messages` | In anderen Ordner verschieben; „löschen“ heißt hier verschieben in den Papierkorb |
 
-Endgültiges Löschen gibt es absichtlich nicht. Gesendet wird nur reiner Text, ohne Anhänge.
+Endgültiges Löschen gibt es absichtlich nicht. Anhänge mitschicken geht noch nicht.
 
 Ordner kann man beim Namen nennen (`Gesendet`, `Entwürfe`) oder kurz als `sent`, `drafts`, `trash`, `spam`, `archive`. Der Worker sucht dann über die IMAP-Kennzeichnung (`\Sent` usw.) oder über die üblichen deutschen und englischen Namen den passenden Ordner.
+
+## Formatierung
+
+Ausgehende Mails gehen standardmäßig als HTML-Mail raus, mit einer Textfassung dabei für Programme, die kein HTML anzeigen. Claude schreibt den Text in Markdown:
+
+| Eingabe | Ergebnis |
+|---|---|
+| `**fett**`, `*kursiv*`, `__unterstrichen__`, `~~durchgestrichen~~`, `==markiert==` | Hervorhebungen |
+| `# Titel`, `## Abschnitt` | Überschriften |
+| `- Punkt`, `1. Schritt` | Listen |
+| `> Text` | Zitat mit grauem Balken |
+| `[Text](https://…)`, nackte URLs | Links |
+| `---` | Trennlinie |
+| `<span style="color:#c00;font-size:14pt">Wort</span>` | Farbe oder Größe für einzelne Wörter |
+
+Für die ganze Mail gibt es `font` (z. B. `Calibri`, `Arial`, `Georgia`), `font_size` (`11pt`, `14px`, eine Zahl allein zählt als pt) und `color`. Mit `format: "html"` nimmt der Worker ein fertiges HTML-Fragment, Tabellen eingeschlossen. Mit `format: "plain"` geht reiner Text raus, ganz ohne HTML.
+
+Voreinstellungen stehen in `wrangler.jsonc` (`MAIL_FONT`, `MAIL_FONT_SIZE`, `MAIL_TEXT_COLOR`, `MAIL_FORMAT`). Leer heißt, das Mailprogramm des Empfängers entscheidet. Eine Signatur kommt als optionales GitHub-Secret `MAIL_SIGNATURE` dazu. Sie darf Markdown enthalten und mehrere Zeilen haben, in einer einzeiligen Fassung steht `\n` für den Zeilenumbruch. Mit `signature: false` fällt sie für eine einzelne Mail weg.
+
+Die Schriftart muss beim Empfänger installiert sein, sonst nimmt sein Programm die Ersatzschrift (der Worker hängt `sans-serif`, `serif` oder `monospace` passend an). Die Formatierung steht als Inline-Style an jedem Absatz, weil Outlook und Gmail Stylesheets im Kopf der Mail teilweise ignorieren.
 
 ## Einrichtung
 
@@ -42,6 +62,7 @@ Unter *Settings → Secrets and variables → Actions*:
 | `MAIL_USER` | Mailadresse, z. B. `name@t-online.de` |
 | `MAIL_PASSWORD` | das E-Mail-Passwort aus Schritt 1 |
 | `MAIL_FROM_NAME` | optional, Absendername, z. B. `Vorname Nachname` |
+| `MAIL_SIGNATURE` | optional, Signatur (Markdown, mehrzeilig erlaubt) |
 
 Wer mit einem Benutzernamen statt der Adresse anmeldet, setzt die Absenderadresse zusätzlich als Worker-Secret `MAIL_ADDRESS` (`npx wrangler secret put MAIL_ADDRESS`).
 
@@ -68,7 +89,7 @@ Mailinhalte sind fremder Text. Eine Mail kann versuchen, Claude Anweisungen unte
 
 Jeder Tool-Aufruf öffnet eine eigene IMAP-Verbindung (`cloudflare:sockets`), meldet sich an, erledigt die Sache und meldet sich wieder ab. Mails werden über ihre UID angesprochen, die nur innerhalb ihres Ordners gilt. Zum Lesen holt der Worker die ganze Mail mit `BODY.PEEK[]` (setzt kein Gelesen-Flag) und zerlegt sie mit `postal-mime`. Mails über 20 MB werden nur angelesen.
 
-Beim Senden baut der Worker eine UTF-8-Textmail (Kopfzeilen nach RFC 2047, Text base64), schickt sie per SMTP und legt danach mit `APPEND` eine Kopie in Gesendet ab, weil T-Online das serverseitig nicht macht. Schlägt nur das Ablegen fehl, meldet das Tool trotzdem „gesendet“, damit nichts doppelt rausgeht. Bei Antworten setzt es `In-Reply-To` und `References` und markiert das Original als beantwortet.
+Beim Senden baut der Worker eine UTF-8-Mail (Kopfzeilen nach RFC 2047, Inhalt base64, bei Formatierung `multipart/alternative` mit Text- und HTML-Teil), schickt sie per SMTP und legt danach mit `APPEND` eine Kopie in Gesendet ab, weil T-Online das serverseitig nicht macht. Schlägt nur das Ablegen fehl, meldet das Tool trotzdem „gesendet“, damit nichts doppelt rausgeht. Bei Antworten setzt es `In-Reply-To` und `References` und markiert das Original als beantwortet.
 
 ## Lokal entwickeln
 

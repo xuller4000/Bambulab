@@ -69,12 +69,17 @@ export interface Draft {
   cc: Mailbox[];
   bcc: Mailbox[];
   subject: string;
-  body: string;
+  body: string; // plain text
+  html?: string; // full HTML document; with it the message becomes multipart/alternative
   inReplyTo?: string;
   references?: string;
 }
 
-/** Builds a plain-text UTF-8 message. includeBcc only for the copy stored in Sent/Drafts. */
+function b64Lines(text: string): string {
+  return base64(enc.encode(text)).replace(/.{76}/g, "$&\r\n");
+}
+
+/** Builds a UTF-8 message, plain text or text plus HTML. includeBcc only for the copy stored in Sent/Drafts. */
 export function buildMessage(d: Draft, includeBcc: boolean): { raw: string; messageId: string } {
   const domain = d.from.address.split("@")[1] || "localhost";
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
@@ -89,10 +94,21 @@ export function buildMessage(d: Draft, includeBcc: boolean): { raw: string; mess
     d.inReplyTo ? `In-Reply-To: ${d.inReplyTo}` : "",
     d.references ? `References: ${d.references}` : "",
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=utf-8",
-    "Content-Transfer-Encoding: base64",
   ].filter(Boolean);
-  const body = d.body.replace(/\r?\n/g, "\r\n");
-  const b64 = base64(enc.encode(body)).replace(/.{76}/g, "$&\r\n");
-  return { raw: headers.join("\r\n") + "\r\n\r\n" + b64 + "\r\n", messageId };
+  const text = d.body.replace(/\r?\n/g, "\r\n");
+  if (!d.html) {
+    headers.push("Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64");
+    return { raw: headers.join("\r\n") + "\r\n\r\n" + b64Lines(text) + "\r\n", messageId };
+  }
+  const boundary = `=_alt_${crypto.randomUUID().replace(/-/g, "")}`;
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const part = (type: string, content: string) =>
+    `--${boundary}\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64Lines(content)}\r\n`;
+  const raw =
+    headers.join("\r\n") +
+    "\r\n\r\n" +
+    part("text/plain", text) +
+    part("text/html", d.html.replace(/\r?\n/g, "\r\n")) +
+    `--${boundary}--\r\n`;
+  return { raw, messageId };
 }

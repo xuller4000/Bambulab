@@ -11,6 +11,12 @@
     "IMAP_HOST": "secureimap.t-online.de",
     "IMAP_PORT": "993",
     "SMTP_HOST": "securesmtp.t-online.de",
-    "SMTP_PORT": "465"
+    "SMTP_PORT": "465",
+    // Look of outgoing mail; empty means the recipient's mail program decides.
+    // MAIL_FORMAT: markdown (default, sent as HTML), html or plain. Signature: secret MAIL_SIGNATURE.
+    "MAIL_FORMAT": "markdown",
+    "MAIL_FONT": "",
+    "MAIL_FONT_SIZE": "",
+    "MAIL_TEXT_COLOR": ""
   }
 }

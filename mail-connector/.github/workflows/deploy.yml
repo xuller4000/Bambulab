@@ -73,7 +73,10 @@ jobs:
 
       - run: npx wrangler deploy
       - name: Set worker secrets
+        env:
+          # Optional, may span several lines, so it is passed here directly instead of via GITHUB_ENV.
+          MAIL_SIGNATURE: ${{ secrets.MAIL_SIGNATURE }}
         run: |
-          for v in CONNECTOR_SECRET MAIL_USER MAIL_PASSWORD MAIL_FROM_NAME; do
+          for v in CONNECTOR_SECRET MAIL_USER MAIL_PASSWORD MAIL_FROM_NAME MAIL_SIGNATURE; do
             if [ -n "${!v}" ]; then printf '%s' "${!v}" | npx wrangler secret put "$v"; fi
           done

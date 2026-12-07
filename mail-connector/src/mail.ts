@@ -1,5 +1,6 @@
 import PostalMime, { type Address, type Email } from "postal-mime";
 import { base64, buildMessage, parseAddresses, type Draft, type Mailbox } from "./compose";
+import { htmlDocument, htmlToText, markdownToHtml, markdownToText, normalizeStyle } from "./format";
 import { ImapClient, asString, searchString, type Folder, type ImapVal, type ServerConfig } from "./imap";
 import { errorResult, type McpServer, type ToolInfo, type ToolResult } from "./mcp";
 import { sendMail } from "./smtp";
@@ -11,6 +12,11 @@ export interface Env {
   MAIL_PASSWORD: string;
   MAIL_ADDRESS?: string;
   MAIL_FROM_NAME?: string;
+  MAIL_FORMAT?: string;
+  MAIL_FONT?: string;
+  MAIL_FONT_SIZE?: string;
+  MAIL_TEXT_COLOR?: string;
+  MAIL_SIGNATURE?: string;
   IMAP_HOST: string;
   IMAP_PORT: string;
   IMAP_SECURITY?: string;
@@ -130,31 +136,6 @@ function fmtFlags(flags: ImapVal | undefined): string {
 }
 
 const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-
-function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<a\s[^>]*href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, text: string) => {
-      const t = text.replace(/<[^>]+>/g, "").trim();
-      return t && !href.includes(t) ? `${t} (${href})` : href;
-    })
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "\n- ")
-    .replace(/<\/(p|div|tr|h[1-6]|li|table|blockquote)>/gi, "\n")
-    .replace(/<\/t[dh]>/gi, "\t")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&amp;/gi, "&")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 function bodyText(mail: Email): string {
   const text = (mail.text ?? "").trim();
@@ -349,6 +330,35 @@ interface ReplyRef {
   uid: number;
 }
 
+const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : undefined);
+
+/** Fills draft.body (plain text) and, unless format is plain, draft.html from body, style and signature. */
+function applyFormat(env: Env, args: Record<string, unknown>, draft: Draft): void {
+  const body = typeof args.body === "string" ? args.body : "";
+  const format = (str(args.format) || env.MAIL_FORMAT || "markdown").trim().toLowerCase();
+  if (!["plain", "markdown", "html"].includes(format)) throw new MailError("format muss plain, markdown oder html sein.");
+  const style = normalizeStyle({
+    font: str(args.font) ?? env.MAIL_FONT,
+    size: str(args.font_size) ?? env.MAIL_FONT_SIZE,
+    color: str(args.color) ?? env.MAIL_TEXT_COLOR,
+  });
+  // Secrets cannot hold line breaks easily, so "\n" in MAIL_SIGNATURE stands for one.
+  const signature = args.signature === false ? "" : (env.MAIL_SIGNATURE ?? "").replace(/\\n/g, "\n").trim();
+  if (format === "plain") {
+    draft.body = signature ? `${body}\n\n-- \n${signature}` : body;
+    return;
+  }
+  if (format === "markdown") {
+    const md = signature ? `${body}\n\n${signature}` : body;
+    draft.body = markdownToText(md);
+    draft.html = htmlDocument(markdownToHtml(md, style), style);
+    return;
+  }
+  const sigHtml = signature ? `\n<br>\n${markdownToHtml(signature, style)}` : "";
+  draft.body = htmlToText(body) + (signature ? `\n\n${markdownToText(signature)}` : "");
+  draft.html = htmlDocument(body + sigHtml, style);
+}
+
 async function prepareDraft(env: Env, imap: ImapClient, args: Record<string, unknown>): Promise<{ draft: Draft; reply?: ReplyRef }> {
   const from = ownMailbox(env);
   const draft: Draft = {
@@ -357,8 +367,9 @@ async function prepareDraft(env: Env, imap: ImapClient, args: Record<string, unk
     cc: parseAddresses(args.cc),
     bcc: parseAddresses(args.bcc),
     subject: typeof args.subject === "string" ? args.subject.trim() : "",
-    body: typeof args.body === "string" ? args.body : "",
+    body: "",
   };
+  applyFormat(env, args, draft);
   let reply: ReplyRef | undefined;
   if (args.reply_to_uid !== undefined) {
     const uid = Number(args.reply_to_uid);
@@ -494,7 +505,17 @@ const composeProps = {
   cc: { type: "array", items: { type: "string" } },
   bcc: { type: "array", items: { type: "string" } },
   subject: { type: "string", description: "Betreff. Bei Antworten optional (dann „Re: …“)." },
-  body: { type: "string", description: "Text der Mail, reiner Text." },
+  body: {
+    type: "string",
+    description:
+      "Text der Mail. Standard ist Markdown: **fett**, *kursiv*, __unterstrichen__, ~~durchgestrichen~~, ==markiert==, # Überschrift, Listen mit - oder 1., > Zitat, [Text](URL). " +
+      'Farbe oder Größe für einzelne Wörter mit <span style="color:#c00;font-size:14pt">…</span>. Mit format=html ist body ein HTML-Fragment.',
+  },
+  format: { type: "string", enum: ["markdown", "html", "plain"], description: "markdown (Standard, wird zu HTML-Mail), html oder plain (reiner Text, ohne Formatierung)." },
+  font: { type: "string", description: 'Schriftart für die ganze Mail, z. B. "Arial", "Calibri", "Georgia". Standard aus MAIL_FONT.' },
+  font_size: { type: "string", description: 'Schriftgröße, z. B. "11pt" oder "14px" (Zahl allein = pt). Standard aus MAIL_FONT_SIZE.' },
+  color: { type: "string", description: 'Textfarbe, z. B. "#333333" oder "navy".' },
+  signature: { type: "boolean", description: "false lässt die hinterlegte Signatur weg." },
   reply_to_uid: { type: "integer", minimum: 1, description: "Antwort auf diese Mail: setzt Empfänger, Betreff und Thread-Header." },
   reply_folder: { type: "string", description: "Ordner der Mail aus reply_to_uid, Standard INBOX." },
   reply_all: { type: "boolean", description: "Mit reply_to_uid: alle ursprünglichen Empfänger in Cc." },
@@ -560,7 +581,7 @@ const tools: ToolInfo[] = [
   {
     name: "send_message",
     title: "Mail senden",
-    description: "Mail sofort senden (reiner Text), Kopie landet in Gesendet. Vorher Empfänger, Betreff und Text dem Nutzer zeigen und auf sein OK warten.",
+    description: "Mail sofort senden, formatiert (Markdown/HTML mit Schriftart, Größe, Farbe) oder als reiner Text; Kopie landet in Gesendet. Vorher Empfänger, Betreff und Text dem Nutzer zeigen und auf sein OK warten.",
     inputSchema: { type: "object", properties: composeProps, required: ["body"] },
     readOnly: false,
     destructive: true,
