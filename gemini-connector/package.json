@@ -1,0 +1,17 @@
+{
+  "name": "gemini-connector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild test/parse.test.ts --bundle --platform=node --format=esm --outfile=.wrangler/test/parse.test.mjs --log-level=warning && node --test .wrangler/test/parse.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "5.9.3",
+    "wrangler": "4.40.0"
+  }
+}
