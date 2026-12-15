@@ -14,11 +14,9 @@ Cloudflare Worker, der den Gemini-Chat (gemini.google.com) mit dem Google-Worksp
 
 ## Einrichtung
 
-1. Setup-Seite öffnen: `https://gemini-connector.xuller4000.workers.dev/<CONNECTOR_SECRET>/setup`
-2. Auf der Setup-Seite „Erweiterung herunterladen“, ZIP entpacken und im Browser laden (Chrome/Edge: `chrome://extensions` → Entwicklermodus → „Entpackte Erweiterung laden“; Firefox: `about:debugging` → „Temporäres Add-on laden“).
-3. gemini.google.com öffnen, auf das Erweiterungssymbol klicken, „An Connector senden“. Die Erweiterung liest die Cookies (auch die HttpOnly-Cookies, an die eine Webseite nicht herankommt), zeigt sie an und schickt sie an `/<CONNECTOR_SECRET>/api/cookie`. Die Connector-URL steht im heruntergeladenen ZIP schon drin.
-
-   Von Hand geht es weiterhin: F12 → Netzwerk → Seite neu laden → erster Request an `gemini.google.com` → Request-Header `Cookie` kopieren und auf der Setup-Seite einfügen.
+1. Setup-Seite öffnen: `https://gemini-connector.xuller4000.workers.dev/<CONNECTOR_SECRET>/setup` (am besten als Lesezeichen).
+2. **Am Handy (Android):** in Firefox die Erweiterung **Cookie-Editor** (cgagnier) installieren, `gemini.google.com` öffnen und anmelden, dann im Cookie-Editor **Export → Header String** wählen (landet in der Zwischenablage). Auf der Setup-Seite **Einfügen**, dann **Speichern & prüfen**.
+3. **Am PC:** entweder die mitgelieferte Erweiterung (siehe unten) oder den `Cookie:`-Request-Header aus den Entwicklertools kopieren und einfügen.
 4. In claude.ai unter Einstellungen → Connectors einen Custom Connector mit der URL `https://gemini-connector.xuller4000.workers.dev/<CONNECTOR_SECRET>/mcp` anlegen.
 
 ## Browser-Erweiterung

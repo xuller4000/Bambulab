@@ -270,6 +270,8 @@ async function page(env: Env, session: Session | null, message?: string, ok = tr
   button { font: inherit; padding: .5rem 1.1rem; border-radius: 8px; border: 0; background: #4668ee; color: #fff; cursor: pointer; margin-right: .5rem; }
   button.sec { background: #8883; color: inherit; }
   details { margin: 1rem 0; } summary { cursor: pointer; font-weight: 600; }
+  .hint { color: #888; font-size: .9rem; }
+  ol { padding-left: 1.3rem; } li { margin: .25rem 0; }
   code { background: #8882; padding: .1rem .3rem; border-radius: 4px; }
 </style></head>
 <body>
@@ -279,20 +281,20 @@ ${banner}
 ${status}
 
 <div class="card">
-  <b>Am einfachsten: Browser-Erweiterung</b><br>
-  Sie liest die Cookies von gemini.google.com aus (auch die, an die eine Webseite nicht herankommt), zeigt sie an und überträgt sie mit einem Klick hierher. Deine Connector-URL ist schon eingetragen.
-  <p><a href="extension.zip"><button type="button">Erweiterung herunterladen</button></a></p>
-  <details>
-    <summary>Installieren</summary>
-    <p><b>Chrome / Edge:</b> ZIP entpacken → <code>chrome://extensions</code> → oben rechts „Entwicklermodus“ an → „Entpackte Erweiterung laden“ → den entpackten Ordner wählen.</p>
-    <p><b>Firefox:</b> <code>about:debugging#/runtime/this-firefox</code> → „Temporäres Add-on laden“ → <code>manifest.json</code> aus dem entpackten Ordner wählen. Firefox entfernt solche Add-ons beim Neustart wieder.</p>
-    <p>Danach gemini.google.com öffnen, auf das Erweiterungssymbol klicken, „An Connector senden“.</p>
-  </details>
+  <b>Am Handy (Android)</b>
+  <ol>
+    <li>Firefox installieren und darin über Menü → <b>Erweiterungen</b> die Erweiterung <b>Cookie-Editor</b> (von cgagnier) hinzufügen.</li>
+    <li>In Firefox <code>gemini.google.com</code> öffnen und mit dem HM-Konto anmelden.</li>
+    <li>Menü → Erweiterungen → <b>Cookie-Editor</b> → unten <b>Export</b> → <b>Header String</b>. Der Wert liegt jetzt in der Zwischenablage.</li>
+    <li>Diese Seite öffnen (gern als Lesezeichen) und unten auf <b>Einfügen</b>, dann <b>Speichern &amp; prüfen</b>.</li>
+  </ol>
+  <p class="hint">Danach in Firefox nicht bei Google abmelden, sonst werden auch die Cookies des Connectors ungültig.</p>
 </div>
 
 <form method="post">
-  <label for="cookie">Oder von Hand: Cookie-Wert von gemini.google.com</label>
-  <textarea id="cookie" name="cookie" placeholder="__Secure-1PSID=...; __Secure-1PSIDTS=...; __Secure-1PSIDCC=...; ..." required></textarea>
+  <label for="cookie">Cookie-Wert von gemini.google.com</label>
+  <textarea id="cookie" name="cookie" placeholder="__Secure-1PSID=...; __Secure-1PSIDTS=...; ...  (Header String, JSON oder cookies.txt)" required></textarea>
+  <p><button type="button" id="paste" class="sec">Einfügen</button> <span id="pasteinfo" class="hint"></span></p>
   <label for="account_index">Konto-Index (bei mehreren Google-Logins im Browser; sonst 0)</label>
   <input id="account_index" name="account_index" type="number" min="0" max="9" value="${session?.accountIndex ?? 0}">
   <p>
@@ -302,16 +304,38 @@ ${status}
 </form>
 
 <details>
-  <summary>Wie komme ich an den Cookie-Wert?</summary>
-  <ol>
-    <li>Im Browser bei <code>gemini.google.com</code> mit dem HM-Google-Konto anmelden.</li>
-    <li>Entwicklertools öffnen (F12) → Reiter <b>Network</b>/<b>Netzwerk</b>.</li>
-    <li>Die Seite neu laden, den ersten Request auf <code>gemini.google.com</code> anklicken.</li>
-    <li>Unter <b>Request Headers</b> die Zeile <code>Cookie:</code> suchen, den ganzen Wert kopieren und oben einfügen.</li>
-    <li>Alternativ eine Cookie-Export-Erweiterung nutzen; JSON- oder <code>cookies.txt</code>-Format wird auch erkannt.</li>
-  </ol>
-  <p>Wichtig ist, dass <code>__Secure-1PSID</code> dabei ist. Bist du im Browser mit mehreren Google-Konten angemeldet, steht der Index in der URL (<code>gemini.google.com/u/<b>1</b>/app</code>) – diese Zahl oben eintragen.</p>
+  <summary>Am PC: eigene Browser-Erweiterung</summary>
+  <p>Liest die Cookies aus, zeigt sie an und überträgt sie mit einem Klick hierher. Deine Connector-URL ist schon eingetragen.</p>
+  <p><a href="extension.zip"><button type="button">Erweiterung herunterladen</button></a></p>
+  <p><b>Chrome / Edge:</b> ZIP entpacken → <code>chrome://extensions</code> → „Entwicklermodus“ an → „Entpackte Erweiterung laden“ → Ordner wählen.</p>
+  <p><b>Firefox:</b> <code>about:debugging#/runtime/this-firefox</code> → „Temporäres Add-on laden“ → <code>manifest.json</code> wählen (bis zum nächsten Neustart).</p>
 </details>
+
+<details>
+  <summary>Am PC ohne Erweiterung</summary>
+  <ol>
+    <li>Bei <code>gemini.google.com</code> anmelden, Entwicklertools öffnen (F12) → <b>Netzwerk</b>.</li>
+    <li>Seite neu laden, den ersten Request an <code>gemini.google.com</code> anklicken.</li>
+    <li>Unter <b>Request Headers</b> den Wert der Zeile <code>Cookie:</code> kopieren und oben einfügen.</li>
+  </ol>
+  <p>Mehrere Google-Konten im Browser: Die Zahl aus <code>gemini.google.com/u/<b>1</b>/app</code> als Konto-Index eintragen.</p>
+</details>
+
+<script>
+  document.getElementById("paste").addEventListener("click", async () => {
+    const info = document.getElementById("pasteinfo");
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) { info.textContent = "Zwischenablage ist leer."; return; }
+      document.getElementById("cookie").value = text;
+      info.textContent = /__Secure-1PSID[=\"]/.test(text)
+        ? "Eingefügt, __Secure-1PSID ist dabei."
+        : "Eingefügt, aber __Secure-1PSID fehlt. Richtige Seite exportiert?";
+    } catch {
+      info.textContent = "Kein Zugriff auf die Zwischenablage. Lange ins Feld tippen und „Einfügen“ wählen.";
+    }
+  });
+</script>
 </body></html>`;
 
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
