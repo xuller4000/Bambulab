@@ -73,6 +73,20 @@ export interface Model {
 /** Chat state Gemini needs to continue a conversation: [cid, rid, rcid, ..., context]. */
 export type ChatMeta = (string | null)[];
 
+export type MediaKind = "image" | "web_image" | "video" | "audio";
+
+/** A picture, video or audio file Gemini attached to a reply. */
+export interface MediaItem {
+  kind: MediaKind;
+  url: string;
+  thumbnail?: string;
+  alt?: string;
+  /** Only for generated images: id needed to ask for the original size. */
+  imageId?: string;
+  /** Direct download link of a generated image (a google.com host, so the session cookies apply). */
+  downloadUrl?: string;
+}
+
 export interface Reply {
   text: string;
   thoughts: string;
@@ -81,6 +95,7 @@ export interface Reply {
   candidateId: string;
   meta: ChatMeta;
   droppedMedia: boolean;
+  media: MediaItem[];
 }
 
 export interface ChatInfo {
@@ -93,6 +108,9 @@ export interface ChatInfo {
 export interface ChatTurn {
   role: "user" | "model";
   text: string;
+  media?: MediaItem[];
+  /** Ids of this turn, needed to fetch its generated images in full size. */
+  ids?: { cid: string; rid: string; rcid: string };
 }
 
 /** Reads a nested value without throwing on missing levels. */
@@ -127,7 +145,7 @@ export function parseParts(text: string): any[][] {
   return parts;
 }
 
-const ARTIFACTS_RE = /https?:\/\/googleusercontent\.com\/(?:\w+\/)+\d+\n*/g;
+const ARTIFACTS_RE = /https?:\/\/googleusercontent\.com\/(?:\w+\/)+[\w-]+\n*/g;
 const CARD_CONTENT_RE = /^https?:\/\/googleusercontent\.com\/card_content\/\d+/;
 
 export function candidateText(cand: unknown): { text: string; dropped: boolean } {
@@ -135,6 +153,87 @@ export function candidateText(cand: unknown): { text: string; dropped: boolean }
   if (CARD_CONTENT_RE.test(text)) text = at(cand, 22, 0) || text;
   const cleaned = text.replace(ARTIFACTS_RE, "");
   return { text: cleaned.trim(), dropped: cleaned !== text };
+}
+
+/**
+ * Reads field `index` of a JSPB array: the positional slot, or the sparse bundle in the last
+ * element (a dict keyed by field number + 1) when the position is empty.
+ */
+export function getField(container: unknown, index: number): any {
+  if (!Array.isArray(container) || !container.length) return undefined;
+  const empty = (v: unknown) =>
+    v === null || v === undefined || (Array.isArray(v) && !v.length) || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length);
+  let value = index < container.length ? container[index] : undefined;
+  if (empty(value) || (value && typeof value === "object" && !Array.isArray(value))) {
+    const last = container[container.length - 1];
+    value = last && typeof last === "object" && !Array.isArray(last) ? (last as Record<string, unknown>)[String(index + 1)] : undefined;
+  }
+  return empty(value) ? undefined : value;
+}
+
+const isUrl = (v: unknown): v is string => typeof v === "string" && /^https:\/\//.test(v);
+
+/** The download link sits in an entry of g[3] as [..., [<empty>, "<url>", <empty>]] at position 7. */
+function findDownloadUrl(g: unknown): string | undefined {
+  const slot = at(g, 3);
+  if (!Array.isArray(slot)) return undefined;
+  for (const entry of slot) {
+    const u = at(entry, 7, 1);
+    if (isUrl(u)) return u;
+  }
+  return undefined;
+}
+
+/** Pictures, videos and audio of one reply candidate. Field numbers follow gemini-webapi. */
+export function extractMedia(cand: unknown): MediaItem[] {
+  const rich = at(cand, 12);
+  const out: MediaItem[] = [];
+
+  // Images Gemini generated (field 7)
+  const generated = at(getField(rich, 7), 0);
+  if (Array.isArray(generated)) {
+    for (const g of generated) {
+      const url = at(g, 0, 3, 3);
+      if (isUrl(url)) {
+        out.push({
+          kind: "image",
+          url,
+          alt: at(g, 0, 3, 2) || "",
+          imageId: at(g, 1, 0) || undefined,
+          downloadUrl: findDownloadUrl(g),
+        });
+      }
+    }
+  }
+
+  // Images found on the web (field 1)
+  const web = getField(rich, 1);
+  if (Array.isArray(web)) {
+    for (const w of web) {
+      const url = at(w, 0, 0, 0);
+      if (isUrl(url)) out.push({ kind: "web_image", url, alt: at(w, 0, 4) || "" });
+    }
+  }
+
+  // Generated video (field 59)
+  const videoUrls = at(getField(rich, 59), 0, 0, 0, 0, 7);
+  if (Array.isArray(videoUrls) && isUrl(videoUrls[1])) {
+    out.push({ kind: "video", url: videoUrls[1], thumbnail: isUrl(videoUrls[0]) ? videoUrls[0] : undefined });
+  }
+
+  // Generated music / clip (field 86): [0] audio, [1] video
+  const media = getField(rich, 86);
+  const mp3 = at(media, 0, 1, 7);
+  if (Array.isArray(mp3) && isUrl(mp3[1])) out.push({ kind: "audio", url: mp3[1], thumbnail: isUrl(mp3[0]) ? mp3[0] : undefined });
+  const mp4 = at(media, 1, 1, 7);
+  if (Array.isArray(mp4) && isUrl(mp4[1])) out.push({ kind: "video", url: mp4[1], thumbnail: isUrl(mp4[0]) ? mp4[0] : undefined });
+
+  return out;
+}
+
+/** Google image URLs take a size suffix: "=s1536-rj" is a JPEG scaled to 1536 px. */
+export function sizedImageUrl(url: string, size: number): string {
+  return `${url.replace(/=(?:s\d+|w\d+|h\d+)[-\w]*$/i, "")}=s${size}-rj`;
 }
 
 /** Parses a StreamGenerate response. Exported for tests. */
@@ -147,7 +246,7 @@ export function parseGenerate(text: string, startMeta: ChatMeta): Reply {
     });
   };
 
-  let best = null as { text: string; thoughts: string; rcid: string; dropped: boolean } | null;
+  let best = null as { text: string; thoughts: string; rcid: string; dropped: boolean; media: MediaItem[] } | null;
 
   for (const part of parseParts(text)) {
     const code = at(part, 5, 2, 0, 1, 0);
@@ -173,6 +272,7 @@ export function parseGenerate(text: string, startMeta: ChatMeta): Reply {
       if (typeof rcid !== "string" || !rcid) continue;
       const { text: t, dropped } = candidateText(cand);
       const thoughts: string = at(cand, 37, 0, 0) ?? "";
+      const found = extractMedia(cand);
       // The stream repeats the full text so far; keep the longest version of each field.
       const prev = best;
       best = {
@@ -180,11 +280,12 @@ export function parseGenerate(text: string, startMeta: ChatMeta): Reply {
         thoughts: prev && prev.thoughts.length > thoughts.length ? prev.thoughts : thoughts,
         rcid,
         dropped: dropped || (prev?.dropped ?? false),
+        media: prev && prev.media.length > found.length ? prev.media : found,
       };
     }
   }
 
-  if (!best || (!best.text && !best.dropped)) {
+  if (!best || (!best.text && !best.dropped && !best.media.length)) {
     throw new GeminiError(
       "Gemini hat keine Antwort geliefert. Möglich sind ein Filter, ein Limit oder ein geändertes Antwortformat.",
     );
@@ -197,7 +298,8 @@ export function parseGenerate(text: string, startMeta: ChatMeta): Reply {
     replyId: meta[1] ?? "",
     candidateId: best.rcid,
     meta,
-    droppedMedia: best.dropped,
+    droppedMedia: best.dropped && !best.media.length,
+    media: best.media,
   };
 }
 
@@ -537,13 +639,55 @@ export class Gemini {
           rid = at(t, 0, 1) ?? "";
           rcid = at(cand, 0) ?? "";
         }
-        if (cand) turns.push({ role: "model", text: candidateText(cand).text });
+        if (cand) {
+          const media = extractMedia(cand);
+          turns.push({
+            role: "model",
+            text: candidateText(cand).text,
+            media: media.length ? media : undefined,
+            ids: { cid, rid: at(t, 0, 1) ?? "", rcid: at(cand, 0) ?? "" },
+          });
+        }
         const user = at(t, 2, 0, 0);
         if (typeof user === "string" && user) turns.push({ role: "user", text: user });
       }
       break;
     }
     return { turns: turns.reverse(), rid, rcid };
+  }
+
+  /**
+   * Downloads a file Gemini points to. The session cookies go only to google.com hosts;
+   * googleusercontent.com and others get none. Redirects are followed by hand so a bounce
+   * to the Google login can be told apart from a real answer.
+   */
+  async fetchAsset(
+    url: string,
+    headers: Record<string, string> = {},
+    opts: { googleOwnedCookies?: boolean; timeoutMs?: number } = {},
+  ): Promise<Response> {
+    let current = url;
+    for (let hop = 0; hop < 6; hop++) {
+      const u = new URL(current);
+      if (u.protocol !== "https:") throw new GeminiError("Nur https-Adressen werden geladen.");
+      const isGoogle = u.hostname === "google.com" || u.hostname.endsWith(".google.com");
+      // Fallback only: Google's own content hosts, never anything else.
+      const isOwned = isGoogle || u.hostname === "googleusercontent.com" || u.hostname.endsWith(".googleusercontent.com");
+      const h: Record<string, string> = { "User-Agent": UA, Referer: `${ORIGIN}/`, "Accept-Language": "de-DE,de;q=0.9,en;q=0.8", ...headers };
+      if (isGoogle || (opts.googleOwnedCookies && isOwned)) h.Cookie = cookieHeader(this.session.cookies);
+      const res = await fetch(current, { headers: h, redirect: "manual", signal: AbortSignal.timeout(opts.timeoutMs ?? 8000) });
+      if (isGoogle && absorbCookies(this.session.cookies, res)) this.dirty = true;
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("Location");
+        if (!loc) return res;
+        const next = new URL(loc, current);
+        if (next.hostname === "accounts.google.com") throw new SessionExpiredError("Google leitet beim Laden der Datei zur Anmeldung um.");
+        current = next.toString();
+        continue;
+      }
+      return res;
+    }
+    throw new GeminiError("Zu viele Weiterleitungen beim Laden der Datei.");
   }
 
   /** Lets Google issue a fresh __Secure-1PSIDTS, as the browser does every few minutes. */

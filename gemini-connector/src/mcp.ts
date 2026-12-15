@@ -2,10 +2,9 @@ import type { Env } from "./session";
 
 /** Minimal MCP server over Streamable HTTP (JSON responses only, no SSE). */
 
-export interface Content {
-  type: "text";
-  text: string;
-}
+export type Content =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
 
 export interface ToolResult {
   content: Content[];
@@ -24,7 +23,7 @@ export interface Server {
   info: { name: string; title: string; version: string };
   instructions: string;
   tools: Tool[];
-  call(name: string, args: Record<string, unknown>, env: Env): Promise<ToolResult>;
+  call(name: string, args: Record<string, unknown>, env: Env, origin: string): Promise<ToolResult>;
 }
 
 interface RpcMessage {
@@ -60,13 +59,13 @@ export async function handleMcp(req: Request, env: Env, server: Server): Promise
   const responses = [];
   for (const msg of messages) {
     if (msg?.id === undefined || msg.id === null || !msg.method) continue; // notification
-    responses.push(await dispatch(msg, env, server));
+    responses.push(await dispatch(msg, env, server, new URL(req.url).origin));
   }
   if (responses.length === 0) return new Response(null, { status: 202 });
   return Response.json(batch ? responses : responses[0]);
 }
 
-async function dispatch(msg: RpcMessage, env: Env, server: Server) {
+async function dispatch(msg: RpcMessage, env: Env, server: Server, origin: string) {
   switch (msg.method) {
     case "initialize": {
       const requested = msg.params?.protocolVersion;
@@ -93,7 +92,7 @@ async function dispatch(msg: RpcMessage, env: Env, server: Server) {
       const name = msg.params?.name;
       if (!server.tools.some((t) => t.name === name)) return rpcResult(msg.id, errorResult(`Unbekanntes Tool: ${name}`));
       try {
-        return rpcResult(msg.id, await server.call(name, msg.params?.arguments ?? {}, env));
+        return rpcResult(msg.id, await server.call(name, msg.params?.arguments ?? {}, env, origin));
       } catch (e) {
         return rpcResult(msg.id, errorResult(`Fehler: ${(e as Error).message}`));
       }

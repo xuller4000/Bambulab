@@ -29,6 +29,18 @@ Ein Durable-Object-Alarm läuft alle 10 Minuten (die fünf freien Cron-Trigger d
 
 Beendet Google die Session selbst (Abmelden im Browser, Passwortwechsel, Admin-Vorgabe zur Sitzungsdauer, Sicherheitsprüfung), hilft kein Ping. Dann steht auf der Setup-Seite „Session-Problem“, und die Cookies müssen einmal neu eingetragen werden. Wer sich im Browser bei Google abmeldet, macht damit auch die Cookies des Workers ungültig; das Browserfenster also einfach schließen.
 
+## Bilder, Videos, Audio
+
+`ask_gemini` erkennt, wenn Gemini Bilder, Videos oder Audio erzeugt (auch Bilder aus der Websuche), und liefert sie mit: Bilder als echte Bilddaten, Videos und Audio als Link über `/dl/<token>` (zwei Stunden gültig, der Worker holt die Datei mit der gespeicherten Google-Anmeldung). `read_chat` zeigt Medien älterer Chats als Links.
+
+**Stand:** Das Erkennen funktioniert (am Echtchat geprüft). Das Herunterladen der Dateien vom Worker aus hat Google in den Tests mit HTTP 403 abgelehnt, bei allen probierten Adressen (Vorschau, direkter Download-Link). Außerdem hat Google nach mehreren Testläufen die Missbrauchserkennung ausgelöst (Cookie `GOOGLE_ABUSE_EXEMPTION`), danach kam die Seite ohne Anmeldung. Deshalb gilt jetzt:
+
+- Pro Bild gibt es genau einen Abruf, ohne Wiederholungen und nicht parallel.
+- Wird ein Abruf abgelehnt, sperrt der Worker weitere Dateiabrufe für sechs Stunden (`media_block` in KV) und nennt stattdessen den direkten Google-Link, der sich im eigenen, angemeldeten Browser öffnen lässt.
+- Ob Video und Audio funktionieren, ist ungetestet.
+
+Bildaufträge dauern oft 30 bis 60 Sekunden; ein MCP-Client mit 60 Sekunden Zeitlimit bricht dann vorher ab.
+
 ## Grenzen
 
 - Das Protokoll der Weboberfläche ist nicht dokumentiert. Die Feldpositionen stammen aus dem Open-Source-Projekt gemini-webapi (2.1.x) und können sich ändern.

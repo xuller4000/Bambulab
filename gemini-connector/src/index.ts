@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { EXTENSION_FILES } from "./extension-files";
 import { Gemini } from "./gemini";
 import { handleMcp } from "./mcp";
+import { handleDownload } from "./media";
 import { geminiServer } from "./tools";
 import { zip } from "./zip";
 import {
@@ -63,6 +64,8 @@ export default {
       return new Response("CONNECTOR_SECRET fehlt oder ist kürzer als 24 Zeichen.", { status: 500 });
     }
     const [prefix, route = "", ...rest] = new URL(req.url).pathname.split("/").filter(Boolean);
+    // Download links carry their own random token and live for two hours.
+    if (prefix === "dl" && route && req.method === "GET") return handleDownload(req, env, route);
     if (!prefix || !safeEqual(prefix, secret)) return notFound();
     if (route === "api" && rest.length === 1) return handleApi(req, env, rest[0]);
     if (rest.length) return notFound();
