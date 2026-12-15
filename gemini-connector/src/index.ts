@@ -12,6 +12,8 @@ import {
   Session,
   SessionExpiredError,
   sessionFingerprint,
+  describeCookies,
+  missingCookies,
 } from "./session";
 
 function safeEqual(a: string, b: string): boolean {
@@ -245,6 +247,8 @@ async function page(env: Env, session: Session | null, message?: string, ok = tr
          <b>Status:</b> ${session.lastCheckOk === false ? "Session-Problem" : "aktiv"}<br>
          Konto: ${esc(session.email ?? "unbekannt")}${session.accountIndex ? ` (Index ${session.accountIndex})` : ""}<br>
          Cookie-Kennung: ${fp ?? "–"}<br>
+         Gespeichert: ${esc(describeCookies(session.cookies))}<br>
+         ${missingCookies(session.cookies).length ? `<b>Es fehlen:</b> ${esc(missingCookies(session.cookies).join(", "))}. Das reicht meist nicht. Bitte den kompletten Header String exportieren.<br>` : ""}
          Cookies zuletzt aktualisiert: ${fmt(session.updatedAt)}<br>
          Letzte Prüfung: ${fmt(session.lastCheckAt)}<br>
          Letzte Cookie-Erneuerung: ${fmt(session.lastRotateAt)}<br>

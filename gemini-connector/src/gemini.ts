@@ -1,7 +1,9 @@
 import {
   absorbCookies,
   cookieHeader,
+  describeCookies,
   Env,
+  missingCookies,
   saveSession,
   Session,
   SessionExpiredError,
@@ -268,7 +270,13 @@ export class Gemini {
       if (!loc) return res;
       const next = new URL(loc, current);
       if (next.hostname === "accounts.google.com" || /ServiceLogin|signin/i.test(next.pathname)) {
-        throw new SessionExpiredError("Google leitet zur Anmeldung um, die Cookies gelten nicht mehr.");
+        const missing = missingCookies(this.session.cookies);
+        throw new SessionExpiredError(
+          `Google leitet zur Anmeldung um (${next.hostname}${next.pathname}). Gespeichert sind ${describeCookies(this.session.cookies)}.` +
+            (missing.length
+              ? ` Es fehlen: ${missing.join(", ")}. Bitte den kompletten Cookie-Header exportieren, nicht nur einzelne Cookies.`
+              : " Die Cookies sind vollständig, wurden aber abgelehnt: abgemeldet, abgelaufen oder vom Konto widerrufen."),
+        );
       }
       current = next.toString();
       method = "GET";

@@ -142,6 +142,19 @@ export function absorbCookies(
   return changed;
 }
 
+/** Cookies a logged-in browser sends to gemini.google.com; without most of them Google redirects to the login. */
+export const EXPECTED_COOKIES = ["__Secure-1PSID", "__Secure-1PSIDTS", "SID", "HSID", "SSID", "APISID", "SAPISID"];
+
+export function missingCookies(cookies: Record<string, string>): string[] {
+  return EXPECTED_COOKIES.filter((n) => !(n in cookies));
+}
+
+/** "3 Cookies (NID, ...)": names only, never values. */
+export function describeCookies(cookies: Record<string, string>): string {
+  const names = Object.keys(cookies).sort();
+  return `${names.length} Cookies (${names.join(", ")})`;
+}
+
 /** Short, non-reversible id of the session cookie, to tell sessions apart on the setup page. */
 export async function sessionFingerprint(cookies: Record<string, string>): Promise<string | null> {
   const v = cookies["__Secure-1PSID"];
