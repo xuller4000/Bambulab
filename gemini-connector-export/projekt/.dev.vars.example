@@ -1,0 +1,2 @@
+# Kopieren nach .dev.vars (nicht einchecken). Mindestens 24 Zufallszeichen.
+CONNECTOR_SECRET=HIER-LANGES-ZUFALLSGEHEIMNIS
