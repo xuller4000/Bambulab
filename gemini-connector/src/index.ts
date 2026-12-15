@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
+import { EXTENSION_FILES } from "./extension-files";
 import { Gemini } from "./gemini";
 import { handleMcp } from "./mcp";
 import { geminiServer } from "./tools";
+import { zip } from "./zip";
 import {
   Env,
   loadSession,
@@ -59,7 +61,9 @@ export default {
       return new Response("CONNECTOR_SECRET fehlt oder ist kürzer als 24 Zeichen.", { status: 500 });
     }
     const [prefix, route = "", ...rest] = new URL(req.url).pathname.split("/").filter(Boolean);
-    if (!prefix || !safeEqual(prefix, secret) || rest.length) return notFound();
+    if (!prefix || !safeEqual(prefix, secret)) return notFound();
+    if (route === "api" && rest.length === 1) return handleApi(req, env, rest[0]);
+    if (rest.length) return notFound();
 
     // Any authorised request makes sure the keep-alive loop is running.
     ctx.waitUntil(armKeepAlive(env).catch(() => {}));
@@ -71,6 +75,9 @@ export default {
       return handleMcp(req, env, geminiServer);
     }
     if (route === "setup") return handleSetup(req, env);
+    if (route === "extension.zip" && req.method === "GET") {
+      return extensionZip(new URL(`/${prefix}/setup`, req.url).toString());
+    }
     return notFound();
   },
 } satisfies ExportedHandler<Env>;
@@ -127,7 +134,16 @@ async function handleSetup(req: Request, env: Env): Promise<Response> {
   return verify(env, session, "save");
 }
 
-async function verify(env: Env, session: Session, action: "save" | "check"): Promise<Response> {
+interface VerifyResult {
+  ok: boolean;
+  expired?: boolean;
+  error?: string;
+  email?: string;
+  statusText?: string | null;
+}
+
+/** Checks cookies against Gemini; saves the session on success (and on failed re-checks). */
+async function verifyAndSave(env: Env, session: Session, saveOnFailure: boolean): Promise<VerifyResult> {
   const g = new Gemini(env, session);
   try {
     await g.ensureInit(true);
@@ -136,22 +152,87 @@ async function verify(env: Env, session: Session, action: "save" | "check"): Pro
     session.lastError = undefined;
     session.lastCheckAt = new Date().toISOString();
     await saveSession(env, session);
-    const who = session.email ? ` als ${session.email}` : "";
-    const extra = statusText ? ` Hinweis vom Konto: ${statusText}.` : "";
-    return page(env, session, `Verbindung funktioniert${who}.${extra}`);
+    return { ok: true, email: session.email, statusText };
   } catch (e) {
-    const msg =
-      e instanceof SessionExpiredError
-        ? "Google hat die Cookies nicht akzeptiert. Ist der Wert vollständig und bist du im Browser noch bei gemini.google.com angemeldet? Stimmt der Konto-Index?"
-        : `Fehler: ${(e as Error).message}`;
-    if (action === "check") {
+    if (saveOnFailure) {
       session.lastCheckOk = false;
       session.lastError = (e as Error).message;
       session.lastCheckAt = new Date().toISOString();
       await saveSession(env, session);
     }
-    return page(env, action === "check" ? session : null, msg, false);
+    const expired = e instanceof SessionExpiredError;
+    return {
+      ok: false,
+      expired,
+      error: expired
+        ? "Google hat die Cookies nicht akzeptiert. Ist der Wert vollständig und bist du im Browser noch bei gemini.google.com angemeldet? Stimmt der Konto-Index?"
+        : `Fehler: ${(e as Error).message}`,
+    };
   }
+}
+
+async function verify(env: Env, session: Session, action: "save" | "check"): Promise<Response> {
+  const r = await verifyAndSave(env, session, action === "check");
+  if (r.ok) {
+    const who = r.email ? ` als ${r.email}` : "";
+    const extra = r.statusText ? ` Hinweis vom Konto: ${r.statusText}.` : "";
+    return page(env, session, `Verbindung funktioniert${who}.${extra}`);
+  }
+  return page(env, action === "check" ? session : await loadSession(env), r.error!, false);
+}
+
+/* ---------------- JSON API for the browser extension ---------------- */
+
+async function handleApi(req: Request, env: Env, action: string): Promise<Response> {
+  const json = (data: unknown, status = 200) =>
+    Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
+  if (action === "status" && req.method === "GET") {
+    const s = await loadSession(env);
+    if (!s) return json({ configured: false, ok: false });
+    return json({
+      configured: true,
+      ok: s.lastCheckOk !== false,
+      email: s.email ?? null,
+      accountIndex: s.accountIndex,
+      updatedAt: s.updatedAt,
+      lastCheckAt: s.lastCheckAt ?? null,
+      lastRotateAt: s.lastRotateAt ?? null,
+      lastError: s.lastError ?? null,
+      fingerprint: await sessionFingerprint(s.cookies),
+    });
+  }
+
+  if (action === "cookie" && req.method === "POST") {
+    const body = (await req.json().catch(() => null)) as { cookie?: unknown; accountIndex?: unknown } | null;
+    const raw = typeof body?.cookie === "string" ? body.cookie.trim() : "";
+    if (!raw) return json({ ok: false, error: "cookie fehlt" }, 400);
+    let session: Session;
+    try {
+      session = {
+        cookies: parseCookieInput(raw),
+        accountIndex: Math.max(0, Math.min(9, Number(body?.accountIndex) || 0)),
+        updatedAt: new Date().toISOString(),
+      };
+    } catch (e) {
+      return json({ ok: false, error: (e as Error).message }, 400);
+    }
+    const r = await verifyAndSave(env, session, false);
+    return json(r, r.ok ? 200 : r.expired ? 401 : 502);
+  }
+
+  return json({ ok: false, error: "not found" }, 404);
+}
+
+function extensionZip(setupUrl: string): Response {
+  const files = { ...EXTENSION_FILES, "config.json": JSON.stringify({ connectorUrl: setupUrl }, null, 2) };
+  return new Response(zip(files), {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Disposition": 'attachment; filename="gemini-connector-extension.zip"',
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 async function page(env: Env, session: Session | null, message?: string, ok = true): Promise<Response> {
@@ -197,8 +278,20 @@ async function page(env: Env, session: Session | null, message?: string, ok = tr
 ${banner}
 ${status}
 
+<div class="card">
+  <b>Am einfachsten: Browser-Erweiterung</b><br>
+  Sie liest die Cookies von gemini.google.com aus (auch die, an die eine Webseite nicht herankommt), zeigt sie an und überträgt sie mit einem Klick hierher. Deine Connector-URL ist schon eingetragen.
+  <p><a href="extension.zip"><button type="button">Erweiterung herunterladen</button></a></p>
+  <details>
+    <summary>Installieren</summary>
+    <p><b>Chrome / Edge:</b> ZIP entpacken → <code>chrome://extensions</code> → oben rechts „Entwicklermodus“ an → „Entpackte Erweiterung laden“ → den entpackten Ordner wählen.</p>
+    <p><b>Firefox:</b> <code>about:debugging#/runtime/this-firefox</code> → „Temporäres Add-on laden“ → <code>manifest.json</code> aus dem entpackten Ordner wählen. Firefox entfernt solche Add-ons beim Neustart wieder.</p>
+    <p>Danach gemini.google.com öffnen, auf das Erweiterungssymbol klicken, „An Connector senden“.</p>
+  </details>
+</div>
+
 <form method="post">
-  <label for="cookie">Cookie-Wert von gemini.google.com</label>
+  <label for="cookie">Oder von Hand: Cookie-Wert von gemini.google.com</label>
   <textarea id="cookie" name="cookie" placeholder="__Secure-1PSID=...; __Secure-1PSIDTS=...; __Secure-1PSIDCC=...; ..." required></textarea>
   <label for="account_index">Konto-Index (bei mehreren Google-Logins im Browser; sonst 0)</label>
   <input id="account_index" name="account_index" type="number" min="0" max="9" value="${session?.accountIndex ?? 0}">

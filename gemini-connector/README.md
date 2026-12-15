@@ -15,9 +15,15 @@ Cloudflare Worker, der den Gemini-Chat (gemini.google.com) mit dem Google-Worksp
 ## Einrichtung
 
 1. Setup-Seite öffnen: `https://gemini-connector.xuller4000.workers.dev/<CONNECTOR_SECRET>/setup`
-2. Im Browser bei gemini.google.com mit dem HM-Konto angemeldet sein, F12 → Netzwerk → Seite neu laden → erster Request an `gemini.google.com` → Request-Header `Cookie` komplett kopieren.
-3. Auf der Setup-Seite einfügen, bei mehreren Google-Logins im Browser den Konto-Index (`/u/N/`) setzen, „Speichern & prüfen“.
+2. Auf der Setup-Seite „Erweiterung herunterladen“, ZIP entpacken und im Browser laden (Chrome/Edge: `chrome://extensions` → Entwicklermodus → „Entpackte Erweiterung laden“; Firefox: `about:debugging` → „Temporäres Add-on laden“).
+3. gemini.google.com öffnen, auf das Erweiterungssymbol klicken, „An Connector senden“. Die Erweiterung liest die Cookies (auch die HttpOnly-Cookies, an die eine Webseite nicht herankommt), zeigt sie an und schickt sie an `/<CONNECTOR_SECRET>/api/cookie`. Die Connector-URL steht im heruntergeladenen ZIP schon drin.
+
+   Von Hand geht es weiterhin: F12 → Netzwerk → Seite neu laden → erster Request an `gemini.google.com` → Request-Header `Cookie` kopieren und auf der Setup-Seite einfügen.
 4. In claude.ai unter Einstellungen → Connectors einen Custom Connector mit der URL `https://gemini-connector.xuller4000.workers.dev/<CONNECTOR_SECRET>/mcp` anlegen.
+
+## Browser-Erweiterung
+
+Liegt in `extension/` (Manifest V3, Chrome, Edge und Firefox ab 128). Sie braucht die Berechtigung `cookies` für `*.google.com` und schreibt nur an `*.workers.dev`. Ausgelesen wird nur auf Knopfdruck. Der Worker bettet die Dateien beim Build ein (`scripts/embed-extension.mjs`) und liefert sie unter `/<CONNECTOR_SECRET>/extension.zip` mit einer `config.json` aus, in der die eigene Connector-URL steht.
 
 ## Session warmhalten
 
