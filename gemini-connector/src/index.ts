@@ -26,7 +26,7 @@ function safeEqual(a: string, b: string): boolean {
 
 const notFound = () => new Response("Not found", { status: 404 });
 
-const KEEPALIVE_MS = 60 * 60_000;
+const KEEPALIVE_MS = 10 * 60_000;
 
 /**
  * Keeps the Google session from going stale so the connector never has to ask for a new

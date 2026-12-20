@@ -45,7 +45,7 @@ Das KV hat im kostenlosen Plan 1000 Schreibvorgänge pro Tag. Die Keep-alive-Sch
 
 ## Keep-alive: Durable Object statt Cron
 
-Gedacht war ein Cron-Trigger stündlich. Der kostenlose Cloudflare-Plan erlaubt aber nur fünf Cron-Trigger je Konto, und die waren bei uns durch andere Worker belegt (Fehlercode 10072 beim Deploy). Stattdessen läuft ein Durable Object namens `KeepAlive` mit einem Alarm. Jede autorisierte Anfrage ruft `ensure()` auf, das den Alarm setzt, falls keiner offen ist. Der Alarm führt `keepAlive()` aus und setzt sich danach selbst neu auf eine Stunde.
+Gedacht war ein Cron-Trigger alle 10 Minuten. Der kostenlose Cloudflare-Plan erlaubt aber nur fünf Cron-Trigger je Konto, und die waren bei uns durch andere Worker belegt (Fehlercode 10072 beim Deploy). Stattdessen läuft ein Durable Object namens `KeepAlive` mit einem Alarm. Jede autorisierte Anfrage ruft `ensure()` auf, das den Alarm setzt, falls keiner offen ist. Der Alarm führt `keepAlive()` aus und setzt sich danach selbst neu auf 10 Minuten.
 
 `keepAlive()` ruft `accounts.google.com/RotateCookies` auf (das macht auch der Browser im Hintergrund), übernimmt die zurückgegebenen Set-Cookie-Werte in die gespeicherte Session und lädt die Gemini-Seite neu, damit der Access-Token frisch bleibt. Ist die Session als abgelaufen markiert, tut er nichts mehr, bis neue Cookies eingetragen sind.
 

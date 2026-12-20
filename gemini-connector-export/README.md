@@ -9,7 +9,7 @@ Ein kleiner Cloudflare Worker spielt den Gemini-Webclient nach. Er meldet sich m
 ```
 Claude (claude.ai)  --MCP über HTTPS-->  Cloudflare Worker  --Cookies-->  gemini.google.com
                                            |  KV: Cookies, Chat-Zustand
-                                           |  Durable Object: erneuert die Cookies stündlich
+                                           |  Durable Object: erneuert die Cookies alle 10 Minuten
 ```
 
 ## Inhalt
