@@ -26,7 +26,7 @@ function safeEqual(a: string, b: string): boolean {
 
 const notFound = () => new Response("Not found", { status: 404 });
 
-const KEEPALIVE_MS = 10 * 60_000;
+const KEEPALIVE_MS = 60 * 60_000;
 
 /**
  * Keeps the Google session from going stale so the connector never has to ask for a new
@@ -92,6 +92,8 @@ async function keepAlive(env: Env): Promise<void> {
   // A session Google has ended stays parked until new cookies arrive via /setup.
   if (!session || session.lastCheckOk === false) return;
   const g = new Gemini(env, session);
+  const wasOk = session.lastCheckOk;
+  const wasError = session.lastError;
   try {
     await g.rotateCookies();
     await g.ensureInit(true);
@@ -101,8 +103,11 @@ async function keepAlive(env: Env): Promise<void> {
     session.lastCheckOk = !(e instanceof SessionExpiredError);
     session.lastError = (e as Error).message;
   }
-  session.lastCheckAt = new Date().toISOString();
-  g.dirty = true;
+  // Write to KV only when something changed; a timestamp alone is not worth a write.
+  if (session.lastCheckOk !== wasOk || session.lastError !== wasError) {
+    session.lastCheckAt = new Date().toISOString();
+    g.dirty = true;
+  }
   await g.persist();
 }
 
@@ -291,7 +296,7 @@ ${status}
   <b>Am Handy (Android)</b>
   <ol>
     <li>Firefox installieren und darin über Menü → <b>Erweiterungen</b> die Erweiterung <b>Cookie-Editor</b> (von cgagnier) hinzufügen.</li>
-    <li>In Firefox <code>gemini.google.com</code> öffnen und mit deinem Google-Konto anmelden.</li>
+    <li>In Firefox <code>gemini.google.com</code> öffnen und mit dem HM-Konto anmelden.</li>
     <li>Menü → Erweiterungen → <b>Cookie-Editor</b> → unten <b>Export</b> → <b>Header String</b>. Der Wert liegt jetzt in der Zwischenablage.</li>
     <li>Diese Seite öffnen (gern als Lesezeichen) und unten auf <b>Einfügen</b>, dann <b>Speichern &amp; prüfen</b>.</li>
   </ol>

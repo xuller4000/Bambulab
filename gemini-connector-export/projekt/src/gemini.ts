@@ -706,8 +706,12 @@ export class Gemini {
     if (absorbCookies(this.session.cookies, res)) this.dirty = true;
     if (res.status === 401) throw new SessionExpiredError("Google lehnt die Cookie-Erneuerung ab (401).");
     if (!res.ok) throw new GeminiError(`RotateCookies: HTTP ${res.status}`);
-    this.session.lastRotateAt = new Date().toISOString();
-    this.dirty = true;
-    return this.session.cookies["__Secure-1PSIDTS"] !== before;
+    const changed = this.session.cookies["__Secure-1PSIDTS"] !== before;
+    // Only a real change is worth a KV write (free plan: 1000 writes a day for the whole account).
+    if (changed) {
+      this.session.lastRotateAt = new Date().toISOString();
+      this.dirty = true;
+    }
+    return changed;
   }
 }

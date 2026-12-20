@@ -9,7 +9,7 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "durable_objects": {
-    // Alarm-Schleife, die die Google-Session alle 10 Minuten warmhält.
+    // Alarm-Schleife, die die Google-Session stündlich warmhält.
     // Ersatz für einen Cron-Trigger (im Free-Plan sind nur 5 pro Konto erlaubt).
     "bindings": [{ "name": "KEEPALIVE", "class_name": "KeepAlive" }]
   },

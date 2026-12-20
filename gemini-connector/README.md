@@ -25,7 +25,7 @@ Liegt in `extension/` (Manifest V3, Chrome, Edge und Firefox ab 128). Sie brauch
 
 ## Session warmhalten
 
-Ein Durable-Object-Alarm läuft alle 10 Minuten (die fünf freien Cron-Trigger des Kontos sind von anderen Connectoren belegt). Er ruft `accounts.google.com/RotateCookies` auf, übernimmt das neue `__Secure-1PSIDTS` und lädt die App-Seite neu, damit der Access-Token frisch bleibt. Das macht der Browser genauso. Gestartet wird die Schleife von jedem autorisierten Request, also spätestens beim Speichern auf der Setup-Seite.
+Ein Durable-Object-Alarm läuft stündlich (die fünf freien Cron-Trigger des Kontos sind von anderen Connectoren belegt). Er ruft `accounts.google.com/RotateCookies` auf, übernimmt das neue `__Secure-1PSIDTS` und lädt die App-Seite neu, damit der Access-Token frisch bleibt. Das macht der Browser genauso. Gestartet wird die Schleife von jedem autorisierten Request, also spätestens beim Speichern auf der Setup-Seite.
 
 Beendet Google die Session selbst (Abmelden im Browser, Passwortwechsel, Admin-Vorgabe zur Sitzungsdauer, Sicherheitsprüfung), hilft kein Ping. Dann steht auf der Setup-Seite „Session-Problem“, und die Cookies müssen einmal neu eingetragen werden. Wer sich im Browser bei Google abmeldet, macht damit auch die Cookies des Workers ungültig; das Browserfenster also einfach schließen.
 
