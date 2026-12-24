@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini-Connector Cookies",
+  "version": "0.1.0",
+  "description": "Liest die Google-Cookies für gemini.google.com aus, zeigt sie an und überträgt sie an den eigenen Gemini-Connector.",
+  "permissions": ["cookies", "storage", "activeTab"],
+  "host_permissions": ["https://*.google.com/*", "https://*.workers.dev/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Gemini-Connector" },
+  "browser_specific_settings": { "gecko": { "id": "gemini-connector@local", "strict_min_version": "128.0" } }
+}

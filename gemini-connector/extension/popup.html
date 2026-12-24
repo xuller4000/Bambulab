@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.45 system-ui, sans-serif; width: 380px; margin: 0; padding: 12px 14px; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  label { display: block; font-weight: 600; margin: 8px 0 3px; }
+  input, textarea { width: 100%; box-sizing: border-box; font: 11px monospace; padding: 5px; border: 1px solid #8886; border-radius: 6px; }
+  textarea { height: 90px; resize: vertical; }
+  .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  button { font: inherit; padding: 5px 10px; border: 0; border-radius: 6px; background: #4668ee; color: #fff; cursor: pointer; }
+  button.sec { background: #8883; color: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  .msg { margin-top: 8px; padding: 6px 8px; border-radius: 6px; display: none; }
+  .ok { display: block; background: #2a82; } .bad { display: block; background: #c442; }
+  .small { color: #888; font-size: 11px; }
+  #status { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+  <h1>Gemini-Connector</h1>
+  <div id="status" class="small">Status wird geladen …</div>
+
+  <label for="url">Connector-URL (…/setup oder …/mcp)</label>
+  <input id="url" placeholder="https://gemini-connector.….workers.dev/<geheim>/setup">
+
+  <label for="idx">Konto-Index (Zahl aus gemini.google.com/u/<b>N</b>/)</label>
+  <input id="idx" type="number" min="0" max="9" value="0">
+
+  <div class="row">
+    <button id="read">Cookies auslesen</button>
+    <button id="send" disabled>An Connector senden</button>
+    <button id="copy" class="sec" disabled>Kopieren</button>
+    <button id="toggle" class="sec" disabled>Anzeigen</button>
+  </div>
+
+  <label for="out">Cookie-Header für gemini.google.com</label>
+  <textarea id="out" readonly placeholder="Noch nicht ausgelesen"></textarea>
+  <div id="info" class="small"></div>
+  <div id="msg" class="msg"></div>
+
+  <p class="small">Bitte im Browser bei Google nicht abmelden, sonst werden auch die übertragenen Cookies ungültig.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
